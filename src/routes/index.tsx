@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { WebsiteV3Access, WEB_APP_URL, WEB_APP_LOGIN_URL, WEB_APP_SIGNUP_URL, type AccessMode } from "@/components/kipit/WebsiteV3Access";
+import { WebsiteV3Access, WEB_APP_URL, WEB_APP_LOGIN_URL, WEB_APP_SIGNUP_URL, GOOGLE_PLAY_URL, type AccessMode } from "@/components/kipit/WebsiteV3Access";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -292,7 +292,7 @@ function WebsiteV3Page() {
               <p className="mt-5 max-w-[480px] text-muted-foreground">You need your BVN, a selfie and a debit card. No branch visit.</p>
             </div>
             <div className="flex gap-3">
-              <Button variant="ghost" className="v3-btn v3-btn-outline !h-12" onClick={() => setChooser("soon")}><Smartphone className="size-4" /> iOS & Android</Button>
+              <Button variant="ghost" className="v3-btn v3-btn-outline !h-12" onClick={() => setChooser("access")}><Smartphone className="size-4" /> iOS & Android</Button>
               <a href={WEB_APP_URL} className="v3-btn v3-btn-outline !h-12"><Landmark className="size-4" /> Web app</a>
             </div>
           </div>
@@ -580,10 +580,16 @@ function WebsiteV3Page() {
                   <AppleLogo className="size-7" />
                   <span><small>Download on the</small>App Store</span>
                 </Button>
-                <Button variant="ghost" className="v3-store !h-auto" aria-label="Get it on Google Play" onClick={() => setChooser("soon")}>
+                <a
+                  href={GOOGLE_PLAY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="v3-store"
+                  aria-label="Get it on Google Play"
+                >
                   <GooglePlayLogo className="size-6" />
                   <span><small>Get it on</small>Google Play</span>
-                </Button>
+                </a>
                 <a href={WEB_APP_URL} className="v3-store" aria-label="Open the web app">
                   <Globe className="size-6 text-gold" />
                   <span><small>Use it in your browser</small>Web app</span>

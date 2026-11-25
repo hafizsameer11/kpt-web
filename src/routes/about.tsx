@@ -5,6 +5,7 @@ import {
   WebsiteV3Access,
   WEB_APP_URL,
   WEB_APP_LOGIN_URL,
+  GOOGLE_PLAY_URL,
   type AccessMode,
 } from "@/components/kipit/WebsiteV3Access";
 import {
@@ -284,10 +285,16 @@ function WebsiteV3AboutPage() {
                   <AppleLogo className="size-7" />
                   <span><small>Download on the</small>App Store</span>
                 </Button>
-                <Button variant="ghost" className="v3-store !h-auto" aria-label="Get it on Google Play" onClick={() => setChooser("soon")}>
+                <a
+                  href={GOOGLE_PLAY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="v3-store"
+                  aria-label="Get it on Google Play"
+                >
                   <GooglePlayLogo className="size-6" />
                   <span><small>Get it on</small>Google Play</span>
-                </Button>
+                </a>
                 <a href={WEB_APP_URL} className="v3-store" aria-label="Open the web app">
                   <Globe className="size-6 text-gold" />
                   <span><small>Use it in your browser</small>Web app</span>

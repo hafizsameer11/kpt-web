@@ -10,14 +10,17 @@ import { AppleLogo, GooglePlayLogo } from "@/components/kipit/brand-icons";
 export const WEB_APP_URL = "/home";
 export const WEB_APP_LOGIN_URL = "/login";
 export const WEB_APP_SIGNUP_URL = "/signup";
+/** Official Kipit Android listing. */
+export const GOOGLE_PLAY_URL =
+  "https://play.google.com/store/apps/details?id=app.kipit&hl=en";
 export type AccessMode = "access" | "soon" | null;
 
 export function WebsiteV3Access({ mode, onChange }: { mode: AccessMode; onChange: (mode: AccessMode) => void }) {
   const mobile = useIsMobile();
-  const title = mode === "soon" ? "New mobile app coming soon" : "How would you like to access Kipit?";
+  const title = mode === "soon" ? "iOS app coming soon" : "How would you like to access Kipit?";
   const description = mode === "soon"
-    ? "Our new iOS and Android apps are on the way. You can use Kipit on the web in the meantime."
-    : "Choose the web app, or check availability for iOS and Android.";
+    ? "The Kipit iOS app is on the way. You can use Kipit on the web or download Android on Google Play."
+    : "Choose the web app, Google Play, or check iOS availability.";
   const options = <>
     {mode === "soon" && <Smartphone className="size-10 text-brand" />}
     <div className="grid gap-3">
@@ -28,9 +31,15 @@ export function WebsiteV3Access({ mode, onChange }: { mode: AccessMode; onChange
           <ArrowRight />
         </Link>
       </Button>
-      {mode === "access" && <>
+      {(mode === "access" || mode === "soon") && <>
         <Button variant="ghost" className="v3-chooser-option !h-auto !whitespace-normal !justify-start" onClick={() => onChange("soon")}><span className="v3-chooser-icon"><AppleLogo /></span><span className="flex-1 text-left">App Store</span><span className="text-xs text-muted-foreground">Coming soon</span></Button>
-        <Button variant="ghost" className="v3-chooser-option !h-auto !whitespace-normal !justify-start" onClick={() => onChange("soon")}><span className="v3-chooser-icon"><GooglePlayLogo /></span><span className="flex-1 text-left">Google Play</span><span className="text-xs text-muted-foreground">Coming soon</span></Button>
+        <Button asChild variant="ghost" className="v3-chooser-option !h-auto !whitespace-normal !justify-start">
+          <a href={GOOGLE_PLAY_URL} target="_blank" rel="noopener noreferrer" onClick={() => onChange(null)}>
+            <span className="v3-chooser-icon"><GooglePlayLogo /></span>
+            <span className="flex-1 text-left">Google Play</span>
+            <ArrowRight />
+          </a>
+        </Button>
       </>}
     </div>
   </>;
