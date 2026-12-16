@@ -1,6 +1,7 @@
 /**
  * Live wallet balance from kipit-api. Defaults to 0 — never seed demo money.
  */
+/*! HTTP_ONLY_WEB_V1 */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { fetchWallet, isAuthenticated, sandboxDeposit } from "@/lib/api";
 

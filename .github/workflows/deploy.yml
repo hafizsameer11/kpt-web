@@ -16,7 +16,8 @@ jobs:
       - run: npm ci
       - name: Build
         env:
-          VITE_API_URL: https://api.a-kipbackend.online
+          # Empty = same-origin /v1 (nginx proxy). Absolute API URL breaks HttpOnly cookies + overlay verify.
+          VITE_API_URL: ""
           # Same Web client ID as API GOOGLE_CLIENT_ID (GitHub → Settings → Secrets)
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
         run: npm run build

@@ -7,6 +7,7 @@
  *
  * Held in memory only (no localStorage) so XSS cannot persist a forged tier.
  */
+/*! HTTP_ONLY_WEB_V1 */
 
 import { useEffect, useState } from "react";
 

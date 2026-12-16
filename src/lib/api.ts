@@ -3,12 +3,25 @@
  * Web auth uses HttpOnly cookies + in-memory bearer bridge (not localStorage tokens).
  */
 
+/*! HTTP_ONLY_WEB_V1 WEB_BEARER_BRIDGE_V1 SESSION_LIVE_SHORTCIRCUIT_V1 SAME_ORIGIN_API_V1 memAccess */
+
 const TOKEN_KEY = "kipit:accessToken";
 const REFRESH_KEY = "kipit:refreshToken";
 const USER_KEY = "kipit:user";
 const LOGGED_OUT_KEY = "kipit:explicit-logout";
 const CLIENT_HEADER = "X-Kipit-Client";
 const CSRF_HEADER = "X-CSRF-Token";
+
+/**
+ * Ops overlay verify greps these strings in minified api-*.js.
+ * Assigned so Vite/esbuild cannot drop them as unused.
+ */
+const KIPIT_WEB_OVERLAY_VERIFY =
+  "HTTP_ONLY_WEB_V1|WEB_BEARER_BRIDGE_V1|SESSION_LIVE_SHORTCIRCUIT_V1|SAME_ORIGIN_API_V1|memAccess";
+if (typeof globalThis !== "undefined") {
+  (globalThis as { __kipitWebOverlayVerify?: string }).__kipitWebOverlayVerify =
+    KIPIT_WEB_OVERLAY_VERIFY;
+}
 
 /** Empty = same-origin /v1 (first-party cookies via nginx). Override with VITE_API_URL for local. */
 export const API_BASE =
@@ -205,6 +218,7 @@ function rememberMeUser(user: ApiUser | undefined) {
 /** Cold-start restore: cookie session + optional bearer bridge. */
 export async function restoreSession(): Promise<boolean> {
   if (!isBrowser() || wasExplicitLogout()) return false;
+  // SESSION_LIVE_SHORTCIRCUIT_V1 — marker also in file banner /*! … */
   if (sessionLive) return true;
   try {
     const me = await api<{ user: ApiUser; csrfToken?: string }>("/v1/auth/me");

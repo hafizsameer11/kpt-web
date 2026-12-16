@@ -28,6 +28,12 @@ import { refreshWalletFromApi } from "@/lib/wallet-balance";
 import { hydrateLiveBalances } from "@/lib/live-balances";
 
 const PENDING_GIFT_KEY = "kipit:pending-gift-claim";
+/*! LOGIN_NAV_FIRST_V1 */
+const KIPIT_LOGIN_OVERLAY_VERIFY = "LOGIN_NAV_FIRST_V1";
+if (typeof globalThis !== "undefined") {
+  (globalThis as { __kipitLoginOverlayVerify?: string }).__kipitLoginOverlayVerify =
+    KIPIT_LOGIN_OVERLAY_VERIFY;
+}
 
 export const Route = createFileRoute("/login")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -138,9 +144,10 @@ function Login() {
       }
       const session = await loginWithPassword(email, password);
       setKycTier(tierNumber(session.user.kycTier));
-      await refreshWalletFromApi();
-      await hydrateLiveBalances();
+      // Navigate first — wallet/balances must not clearSession() before /home.
       await finishAfterAuth(session.user);
+      void refreshWalletFromApi().catch(() => undefined);
+      void hydrateLiveBalances().catch(() => undefined);
     } catch (err) {
       const next = attempts + 1;
       setAttempts(next);
