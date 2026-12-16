@@ -10,6 +10,7 @@ import {
   LEARN_CATEGORIES,
   type LearnCategory,
 } from "@/lib/learn-data";
+import { useKycTier } from "@/lib/kyc-state";
 
 export const Route = createFileRoute("/learn")({
   head: () => ({
@@ -218,9 +219,11 @@ function LearnScreen() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<LearnCategory | null>(null);
 
+  const kycTier = useKycTier();
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     return LEARN_ARTICLES.filter((a) => {
+      if (kycTier >= 2 && a.id === "instant-tier-2") return false;
       if (category && a.tag !== category) return false;
       if (!q) return true;
       return (
@@ -229,7 +232,7 @@ function LearnScreen() {
         a.standfirst.toLowerCase().includes(q)
       );
     });
-  }, [query, category]);
+  }, [query, category, kycTier]);
 
   const [lead, ...rest] = results;
 

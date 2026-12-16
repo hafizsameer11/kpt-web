@@ -1,4 +1,4 @@
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Bell,
   Compass,
@@ -14,10 +14,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Logo } from "./Logo";
+import { LogoutConfirm } from "@/components/kipit/LogoutConfirm";
 import { GreetingText } from "@/components/kipit/SpecBlocks";
 import { useTheme } from "@/lib/theme";
 import { useWalletBalance } from "@/lib/wallet-balance";
-import { displayInitials, displayName, signOut, tierLabel } from "@/lib/auth-session";
+import { displayInitials, displayName, tierLabel } from "@/lib/auth-session";
 
 export type SidebarItem = { label: string; to: string; icon: LucideIcon };
 
@@ -49,15 +50,9 @@ export function DashboardSidebar({
   const liveWallet = useWalletBalance();
   const balance = walletBalance ?? liveWallet;
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const navigate = useNavigate();
   const current = activePath ?? pathname;
   const name = displayName();
   const initials = displayInitials();
-
-  async function handleSignOut() {
-    await signOut();
-    void navigate({ to: "/", replace: true });
-  }
 
   return (
     <aside className="fixed inset-y-0 left-0 z-40 hidden w-[17rem] flex-col overflow-hidden border-r border-white/10 bg-brand-gradient text-primary-foreground md:flex">
@@ -130,14 +125,12 @@ export function DashboardSidebar({
           <p className="truncate text-[13px] font-semibold">{name}</p>
           <p className="text-[11px] text-primary-foreground/60">{tierLabel()}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleSignOut()}
+        <LogoutConfirm
           aria-label="Sign out"
           className="grid size-8 place-items-center rounded-full text-primary-foreground/70 press hover:bg-white/10 hover:text-primary-foreground"
         >
           <LogOut className="size-4" />
-        </button>
+        </LogoutConfirm>
       </div>
     </aside>
   );

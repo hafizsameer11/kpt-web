@@ -10,6 +10,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
+import { IdleTimeoutGuard } from "@/components/kipit/IdleTimeoutGuard";
 import appCss from "../styles.css?url";
 import { themeBootstrapScript } from "@/lib/theme";
 import { authGateBeforeLoad } from "@/lib/auth-guard";
@@ -165,6 +166,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+      <IdleTimeoutGuard />
       <Outlet />
       <Toaster position="top-center" />
     </QueryClientProvider>

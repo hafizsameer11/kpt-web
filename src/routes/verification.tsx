@@ -11,9 +11,11 @@ import {
   Lock,
   ShieldCheck,
 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/kipit/AppShell";
 import { TIERS } from "@/lib/kyc-data";
-import { TIER_LABEL, useKycTier } from "@/lib/kyc-state";
+import { fetchKyc, tierNumber } from "@/lib/api";
+import { setKycTier, TIER_LABEL, useKycTier } from "@/lib/kyc-state";
 
 export const Route = createFileRoute("/verification")({
   head: () => ({
@@ -36,17 +38,132 @@ export const Route = createFileRoute("/verification")({
   component: VerificationCentre,
 });
 
-const CHECKLIST = [
-  { icon: Fingerprint, label: "BVN verification", meta: "Tier 1", tier: 1 as const },
-  { icon: IdCard, label: "National Identity Number", meta: "Tier 2", tier: 2 as const },
-  { icon: Camera, label: "Live selfie check", meta: "Tier 2", tier: 2 as const },
-  { icon: Landmark, label: "Address & proof of residence", meta: "Tier 2", tier: 2 as const },
-];
+type CheckState = {
+  bvnDone: boolean;
+  bvnPending: boolean;
+  ninDone: boolean;
+  ninPending: boolean;
+  selfieDone: boolean;
+  addressDone: boolean;
+};
+
+const EMPTY_CHECKS: CheckState = {
+  bvnDone: false,
+  bvnPending: false,
+  ninDone: false,
+  ninPending: false,
+  selfieDone: false,
+  addressDone: false,
+};
+
+function providerPending(status: string | null | undefined) {
+  return status === "PENDING" || status === "RETRY";
+}
 
 function VerificationCentre() {
   const tierLevel = useKycTier();
-  const checklist = CHECKLIST.map((c) => ({ ...c, done: tierLevel >= c.tier }));
+  const [checks, setChecks] = useState<CheckState>(EMPTY_CHECKS);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const kyc = await fetchKyc();
+        if (cancelled) return;
+        const tier = tierNumber(kyc.tier);
+        setKycTier(tier);
+        const bvnStatus = kyc.profile?.bvnProviderStatus ?? null;
+        const ninStatus = kyc.profile?.ninProviderStatus ?? null;
+        const bvnDone = tier >= 1 || bvnStatus === "SUCCESS";
+        const ninDone = tier >= 2 || ninStatus === "SUCCESS";
+        setChecks({
+          bvnDone,
+          bvnPending: !bvnDone && providerPending(bvnStatus),
+          ninDone,
+          ninPending: !ninDone && providerPending(ninStatus),
+          selfieDone:
+            Boolean(kyc.profile?.livenessPassed) ||
+            (tier >= 2 && Boolean(kyc.profile?.hasSelfie)),
+          addressDone: Boolean(kyc.profile?.hasAddressDoc) && tier >= 2,
+        });
+      } catch {
+        /* keep memory tier */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const checklist = useMemo(
+    () => [
+      {
+        icon: Fingerprint,
+        label: "BVN verification",
+        meta: "Tier 1",
+        done: checks.bvnDone,
+        pending: checks.bvnPending,
+      },
+      {
+        icon: IdCard,
+        label: "National Identity Number",
+        meta: "Tier 2",
+        done: checks.ninDone,
+        pending: checks.ninPending,
+      },
+      {
+        icon: Camera,
+        label: "Live selfie check",
+        meta: "Tier 2",
+        done: checks.selfieDone,
+        pending: false,
+      },
+      {
+        icon: Landmark,
+        label: "Address & proof of residence",
+        meta: "Tier 2",
+        done: checks.addressDone,
+        pending: false,
+      },
+    ],
+    [checks],
+  );
   const doneCount = checklist.filter((c) => c.done).length;
+
+  function tierCardState(id: "tier1" | "tier2") {
+    if (id === "tier1") {
+      if (checks.bvnDone || tierLevel >= 1) {
+        return {
+          label: "Verified",
+          cta: "View status",
+          to: "/verification/tier1-verified" as const,
+        };
+      }
+      if (checks.bvnPending) {
+        return {
+          label: "In review",
+          cta: "View status",
+          to: "/verification/pending" as const,
+        };
+      }
+      return { label: "Not started", cta: "Start Tier 1", to: "/verification/tier1" as const };
+    }
+    if (checks.ninDone || tierLevel >= 2) {
+      return {
+        label: "Verified",
+        cta: "View status",
+        to: "/verification/approved" as const,
+      };
+    }
+    if (checks.ninPending) {
+      return {
+        label: "In review",
+        cta: "View status",
+        to: "/verification/pending" as const,
+      };
+    }
+    return { label: "Not started", cta: "Start Tier 2", to: "/verification/tier2" as const };
+  }
 
   return (
     <AppShell title="Verification" navVariant="elevated">
@@ -87,99 +204,108 @@ function VerificationCentre() {
           />
 
           <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-6">
-          <div className="space-y-4 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0 lg:grid-cols-1">
-            {TIERS.map((tier) => (
-              <section key={tier.id} className="card-surface p-4 md:p-5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                      {tier.id === "tier1" ? (
-                        <Fingerprint className="size-5" strokeWidth={2.2} />
-                      ) : (
-                        <BadgeCheck className="size-5" strokeWidth={2.2} />
-                      )}
-                    </span>
-                    <div>
-                      <p className="text-[14px] font-extrabold text-foreground">{tier.name}</p>
-                      <p className="text-[11.5px] text-muted-foreground">
-                        {(tier.id === "tier1" ? tierLevel >= 1 : tierLevel >= 2)
-                          ? "Verified"
-                          : "Not started"}
-                      </p>
-                    </div>
-                  </div>
-                  {tier.id === "tier2" && tierLevel < 2 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide text-muted-foreground">
-                      <Lock className="size-3" strokeWidth={2.6} /> Locked
-                    </span>
-                  )}
-                </div>
-
-                <p className="mt-3 text-[12.5px] leading-snug text-muted-foreground">
-                  {tier.blurb}
-                </p>
-
-                <dl className="mt-3 divide-y divide-border text-[12.5px]">
-                  {tier.limits.map((l) => (
-                    <div key={l.label} className="flex items-center justify-between gap-3 py-2">
-                      <dt className="text-muted-foreground">{l.label}</dt>
-                      <dd className="font-bold text-foreground">{l.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-
-                <Link
-                  to={tier.id === "tier1" ? "/verification/tier1" : "/verification/tier2"}
-                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-gradient px-5 py-3 text-[13px] font-extrabold text-primary-foreground shadow-float press"
-                >
-                  {(tier.id === "tier1" ? tierLevel >= 1 : tierLevel >= 2)
-                    ? "Review details"
-                    : tier.id === "tier1"
-                      ? "Start Tier 1"
-                      : "Start Tier 2"}
-                  <ArrowRight className="size-4" strokeWidth={2.6} />
-                </Link>
-              </section>
-            ))}
-          </div>
-
-          <section className="mt-5 lg:mt-0">
-            <h2 className="mb-2.5 px-1 font-display text-[13px] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">
-              Your checks
-            </h2>
-            <ul className="card-surface divide-y divide-border/60 overflow-hidden">
-              {checklist.map((item) => {
-                const Icon = item.icon;
+            <div className="space-y-4 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0 lg:grid-cols-1">
+              {TIERS.map((tier) => {
+                const state = tierCardState(tier.id === "tier1" ? "tier1" : "tier2");
+                const showLocked =
+                  tier.id === "tier2" &&
+                  tierLevel < 2 &&
+                  !checks.ninDone &&
+                  !checks.ninPending;
                 return (
-                  <li key={item.label} className="flex items-center gap-3.5 px-4 py-3.5">
-                    <span
-                      className={`grid size-10 shrink-0 place-items-center rounded-xl ${
-                        item.done ? "bg-gold/15 text-gold" : "bg-secondary text-muted-foreground"
-                      }`}
-                    >
-                      {item.done ? (
-                        <Check className="size-5" strokeWidth={2.8} />
-                      ) : (
-                        <Icon className="size-5" strokeWidth={2.2} />
+                  <section key={tier.id} className="card-surface p-4 md:p-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                          {tier.id === "tier1" ? (
+                            <Fingerprint className="size-5" strokeWidth={2.2} />
+                          ) : (
+                            <BadgeCheck className="size-5" strokeWidth={2.2} />
+                          )}
+                        </span>
+                        <div>
+                          <p className="text-[14px] font-extrabold text-foreground">{tier.name}</p>
+                          <p className="text-[11.5px] text-muted-foreground">{state.label}</p>
+                        </div>
+                      </div>
+                      {showLocked && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide text-muted-foreground">
+                          <Lock className="size-3" strokeWidth={2.6} /> Locked
+                        </span>
                       )}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13.5px] font-bold text-foreground">
-                        {item.label}
-                      </span>
-                      <span className="block text-[11.5px] text-muted-foreground">
-                        {item.meta} · {item.done ? "Completed" : "Pending"}
-                      </span>
-                    </span>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                  </li>
+                    </div>
+
+                    <p className="mt-3 text-[12.5px] leading-snug text-muted-foreground">
+                      {tier.blurb}
+                    </p>
+
+                    <dl className="mt-3 divide-y divide-border text-[12.5px]">
+                      {tier.limits.map((l) => (
+                        <div key={l.label} className="flex items-center justify-between gap-3 py-2">
+                          <dt className="text-muted-foreground">{l.label}</dt>
+                          <dd className="font-bold text-foreground">{l.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+
+                    <Link
+                      to={state.to}
+                      className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-gradient px-5 py-3 text-[13px] font-extrabold text-primary-foreground shadow-float press"
+                    >
+                      {state.cta}
+                      <ArrowRight className="size-4" strokeWidth={2.6} />
+                    </Link>
+                  </section>
                 );
               })}
-            </ul>
-            <p className="mt-3 px-1 text-[11.5px] text-muted-foreground">
-              Your data is encrypted and only used to verify your identity as required by law.
-            </p>
-          </section>
+            </div>
+
+            <section className="mt-5 lg:mt-0">
+              <h2 className="mb-2.5 px-1 font-display text-[13px] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">
+                Your checks
+              </h2>
+              <ul className="card-surface divide-y divide-border/60 overflow-hidden">
+                {checklist.map((item) => {
+                  const Icon = item.icon;
+                  const statusLabel = item.done
+                    ? "Completed"
+                    : item.pending
+                      ? "In review"
+                      : "Pending";
+                  return (
+                    <li key={item.label} className="flex items-center gap-3.5 px-4 py-3.5">
+                      <span
+                        className={`grid size-10 shrink-0 place-items-center rounded-xl ${
+                          item.done
+                            ? "bg-gold/15 text-gold"
+                            : item.pending
+                              ? "bg-primary/10 text-primary"
+                              : "bg-secondary text-muted-foreground"
+                        }`}
+                      >
+                        {item.done ? (
+                          <Check className="size-5" strokeWidth={2.8} />
+                        ) : (
+                          <Icon className="size-5" strokeWidth={2.2} />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-bold text-foreground">
+                          {item.label}
+                        </span>
+                        <span className="block text-[11.5px] text-muted-foreground">
+                          {item.meta} · {statusLabel}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-3 px-1 text-[11.5px] text-muted-foreground">
+                Your data is encrypted and only used to verify your identity as required by law.
+              </p>
+            </section>
           </div>
         </div>
       </div>

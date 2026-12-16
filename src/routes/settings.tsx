@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   BadgeCheck,
   Bell,
@@ -17,8 +17,8 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/kipit/AppShell";
+import { LogoutConfirm } from "@/components/kipit/LogoutConfirm";
 import { useTheme } from "@/lib/theme";
-import { signOut } from "@/lib/auth-session";
 import { useDisplayProfile } from "@/lib/profile-live";
 import { hydrateWalletFundingFromApi, SAVED_CARDS } from "@/lib/wallet-data";
 import { hydratePayoutFromApi, SAVED_ACCOUNTS } from "@/lib/withdraw-data";
@@ -100,7 +100,6 @@ const GROUPS: { label: string; items: Item[] }[] = [
 function SettingsHome() {
   const profile = useDisplayProfile();
   const { isDark, toggle: toggleTheme } = useTheme();
-  const navigate = useNavigate();
   const name = [profile.firstName, profile.lastName].filter(Boolean).join(" ") || "—";
   const email = profile.email || "—";
   const initials = profile.initials || "—";
@@ -125,11 +124,6 @@ function SettingsHome() {
       : payoutCount === 1
         ? "1 saved"
         : `${payoutCount} saved`;
-
-  async function handleSignOut() {
-    await signOut();
-    void navigate({ to: "/", replace: true });
-  }
 
   return (
     <AppShell title="Settings" navVariant="elevated">
@@ -236,13 +230,9 @@ function SettingsHome() {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleSignOut()}
-            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-destructive/30 bg-card px-5 py-3.5 text-[13.5px] font-extrabold text-destructive press md:w-auto md:px-10"
-          >
+          <LogoutConfirm className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-destructive/30 bg-card px-5 py-3.5 text-[13.5px] font-extrabold text-destructive press md:w-auto md:px-10">
             <LogOut className="size-4" strokeWidth={2.6} /> Log out
-          </button>
+          </LogoutConfirm>
 
           <p className="mt-4 px-1 text-[11px] text-muted-foreground">
             Kipit v1.0.0
@@ -397,13 +387,9 @@ function SettingsHome() {
               </div>
 
               <div className="card-surface p-5">
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-destructive/30 px-5 py-2.5 text-[13px] font-extrabold text-destructive transition-colors hover:bg-destructive/5"
-                >
+                <LogoutConfirm className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-destructive/30 px-5 py-2.5 text-[13px] font-extrabold text-destructive transition-colors hover:bg-destructive/5">
                   <LogOut className="size-4" strokeWidth={2.6} /> Log out
-                </button>
+                </LogoutConfirm>
                 <p className="mt-3 text-[11px] leading-snug text-muted-foreground">
                   Kipit v1.0.0
                 </p>

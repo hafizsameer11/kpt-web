@@ -3,17 +3,17 @@ import { ArrowRight, Bell, Clock, Hourglass } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/kipit/AppShell";
 import { fetchKyc, tierNumber } from "@/lib/api";
-import { setKycTier } from "@/lib/kyc-state";
+import { setBvnPendingReview, setKycTier } from "@/lib/kyc-state";
 
 export const Route = createFileRoute("/verification_/pending")({
   head: () => ({
     meta: [
-      { title: "Confirming Your NIN | Kipit" },
+      { title: "Verification in progress | Kipit" },
       {
         name: "description",
-        content: "Your Kipit Tier 2 submission is being confirmed against your NIN.",
+        content: "Your Kipit verification submission is being confirmed.",
       },
-      { property: "og:title", content: "Confirming Your NIN | Kipit" },
+      { property: "og:title", content: "Verification in progress | Kipit" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -21,10 +21,13 @@ export const Route = createFileRoute("/verification_/pending")({
   component: KycPending,
 });
 
+type Mode = "bvn" | "nin";
+
 function KycPending() {
   const navigate = useNavigate();
+  const [mode, setMode] = useState<Mode>("nin");
   const [statusLabel, setStatusLabel] = useState("PENDING_REVIEW");
-  const [ninStatus, setNinStatus] = useState<string | null>(null);
+  const [providerStatus, setProviderStatus] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -32,15 +35,49 @@ function KycPending() {
       try {
         const kyc = await fetchKyc();
         if (cancelled) return;
+        const tier = tierNumber(kyc.tier);
+        setKycTier(tier);
         setStatusLabel(kyc.status);
-        setNinStatus(kyc.profile?.ninProviderStatus ?? null);
+
+        const hasNinQueued = Boolean(kyc.profile?.nin);
+        const nextMode: Mode = hasNinQueued || tier >= 1 ? (hasNinQueued ? "nin" : "bvn") : "bvn";
+        // Tier 0 with only BVN in flight → BVN mode. Tier ≥1 without NIN → BVN done.
+        const bvnOnlyPending =
+          tier < 1 && !hasNinQueued && (kyc.profile?.bvnProviderStatus === "PENDING" ||
+            kyc.profile?.bvnProviderStatus === "RETRY" ||
+            kyc.status === "PENDING_REVIEW" ||
+            Boolean(kyc.profile?.bvn));
+        setMode(hasNinQueued ? "nin" : bvnOnlyPending || tier < 1 ? "bvn" : nextMode);
+
+        if (hasNinQueued) {
+          setProviderStatus(kyc.profile?.ninProviderStatus ?? null);
+        } else {
+          setProviderStatus(kyc.profile?.bvnProviderStatus ?? null);
+        }
+
+        // BVN / Tier 1 success — leave pending before any NIN flow.
+        if (tier >= 1 && !hasNinQueued) {
+          setBvnPendingReview(false);
+          void navigate({ to: "/verification/tier1-verified", replace: true });
+          return;
+        }
+
         if (kyc.status === "APPROVED" && kyc.tier === "TIER_2") {
-          setKycTier(tierNumber(kyc.tier));
+          setBvnPendingReview(false);
           void navigate({ to: "/verification/approved", replace: true });
           return;
         }
-        if (kyc.status === "REJECTED") {
-          void navigate({ to: "/verification/rejected", replace: true });
+
+        if (
+          kyc.status === "REJECTED" ||
+          kyc.profile?.bvnProviderStatus === "FAILED" ||
+          kyc.profile?.ninProviderStatus === "FAILED"
+        ) {
+          if (!hasNinQueued && (kyc.profile?.bvnProviderStatus === "FAILED" || kyc.status === "REJECTED")) {
+            void navigate({ to: "/verification/bvn-failed", replace: true });
+          } else {
+            void navigate({ to: "/verification/rejected", replace: true });
+          }
         }
       } catch {
         /* keep polling */
@@ -53,6 +90,26 @@ function KycPending() {
       window.clearInterval(timer);
     };
   }, [navigate]);
+
+  const isBvn = mode === "bvn";
+  const title = isBvn ? "Confirming your BVN" : "Confirming your NIN";
+  const blurb = isBvn
+    ? "We're verifying your BVN. Status:"
+    : "We're verifying your NIN. Status:";
+  const progress = isBvn
+    ? [
+        { label: "BVN submitted", done: true },
+        { label: "BVN verification", done: providerStatus === "SUCCESS" },
+        { label: "Tier 1 unlocked", done: statusLabel === "APPROVED" || providerStatus === "SUCCESS" },
+      ]
+    : [
+        { label: "Documents submitted", done: true },
+        { label: "NIN verification", done: providerStatus === "SUCCESS" },
+        { label: "Tier 2 approval", done: statusLabel === "APPROVED" },
+      ];
+  const aside = isBvn
+    ? "We'll notify you when Tier 1 is approved. You can browse products while you wait — funding unlocks after BVN success."
+    : "We'll notify you when Tier 2 is approved. You can keep funding your wallet and investing — withdrawals unlock after approval.";
 
   return (
     <AppShell title="Confirming" navVariant="elevated">
@@ -70,12 +127,12 @@ function KycPending() {
               Submitted
             </p>
             <p className="mt-2 font-display text-[28px] font-extrabold leading-tight tracking-[-0.03em]">
-              Confirming your NIN
+              {title}
             </p>
             <p className="mx-auto mt-3 max-w-sm text-[12.5px] text-primary-foreground/70">
-              We're verifying your NIN. Status:{" "}
+              {blurb}{" "}
               {statusLabel.replace(/_/g, " ").toLowerCase()}
-              {ninStatus ? ` · NIN ${ninStatus.toLowerCase()}` : ""}.
+              {providerStatus ? ` · ${providerStatus.toLowerCase()}` : ""}.
             </p>
           </div>
         </section>
@@ -92,11 +149,7 @@ function KycPending() {
                 Progress
               </p>
               <ol className="mt-3 space-y-3">
-                {[
-                  { label: "Documents submitted", done: true },
-                  { label: "NIN verification", done: ninStatus === "SUCCESS" },
-                  { label: "Tier 2 approval", done: statusLabel === "APPROVED" },
-                ].map((t) => (
+                {progress.map((t) => (
                   <li key={t.label} className="flex items-center gap-3">
                     <span
                       className={`size-2.5 shrink-0 rounded-full ${
@@ -124,8 +177,7 @@ function KycPending() {
               </p>
               <p className="mt-3 flex items-start gap-2 text-[12.5px] leading-snug text-muted-foreground">
                 <Bell className="mt-0.5 size-4 shrink-0 text-gold" />
-                We'll notify you when Tier 2 is approved. You can keep funding your wallet and
-                investing — withdrawals unlock after approval.
+                {aside}
               </p>
             </section>
           </div>

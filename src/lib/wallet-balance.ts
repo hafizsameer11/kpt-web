@@ -19,9 +19,12 @@ function hydrate() {
   if (hydrated || !isBrowser()) return;
   hydrated = true;
   if (isAuthenticated()) {
-    const raw = window.localStorage.getItem(KEY);
-    const parsed = raw === null ? NaN : Number(raw);
-    if (Number.isFinite(parsed) && parsed >= 0) current = parsed;
+    try {
+      window.localStorage.removeItem(KEY);
+      window.localStorage.removeItem(LEDGER_KEY);
+    } catch {
+      /* ignore */
+    }
     void refreshWalletFromApi();
   } else {
     current = 0;
@@ -47,7 +50,12 @@ export async function refreshWalletFromApi() {
 
 function persist() {
   if (!isBrowser()) return;
-  window.localStorage.setItem(KEY, String(current));
+  try {
+    window.localStorage.removeItem(KEY);
+    window.localStorage.removeItem(LEDGER_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 function emit() {

@@ -1,21 +1,43 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { articleArt } from "@/components/kipit/art";
+import { Skeleton } from "@/components/ui/skeleton";
 import { FEED, hydrateHomeFeedFromApi, subscribeFeed } from "@/lib/home-data";
 import { resolveLearnArticleId } from "@/lib/learn-data";
+import { useKycTier } from "@/lib/kyc-state";
+
+function isTier2UpgradeCard(card: { id: string; title: string; body?: string }) {
+  if (card.id === "instant-tier-2") return true;
+  return /tier\s*2\s+verification|upgrade\s+to\s+tier\s*2|instant.?tier.?2/i.test(
+    `${card.title} ${card.body || ""}`,
+  );
+}
 
 function useHomeFeed() {
+  const tier = useKycTier();
+  const [loading, setLoading] = useState(FEED.length === 0);
   const tick = useSyncExternalStore(
     subscribeFeed,
     () => `${FEED.length}:${FEED.map((f) => f.id).join(",")}`,
     () => "0",
   );
   useEffect(() => {
-    void hydrateHomeFeedFromApi();
+    let alive = true;
+    setLoading(FEED.length === 0);
+    void hydrateHomeFeedFromApi().finally(() => {
+      if (alive) setLoading(false);
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
   void tick;
-  return FEED;
+  const items = useMemo(
+    () => (tier >= 2 ? FEED.filter((c) => !isTier2UpgradeCard(c)) : FEED),
+    [tier, tick],
+  );
+  return { items, loading };
 }
 
 function SectionHead({ label = "For you" }: { label?: string }) {
@@ -38,7 +60,7 @@ function SectionHead({ label = "For you" }: { label?: string }) {
  * bottom. Reads like a premium magazine rack.
  */
 export function ForYouCovers() {
-  const feed = useHomeFeed();
+  const { items: feed } = useHomeFeed();
   if (!feed.length) return null;
   return (
     <section>
@@ -90,7 +112,7 @@ export function ForYouCovers() {
  * stacks vertically on mobile instead of scrolling sideways.
  */
 export function ForYouList() {
-  const feed = useHomeFeed();
+  const { items: feed } = useHomeFeed();
   if (!feed.length) return null;
   return (
     <section>
@@ -141,7 +163,19 @@ export function ForYouList() {
  * Desktop: same admin Home feed cards (Campaigns → Home feed), not static LEARN_ARTICLES.
  */
 export function ForYouFeature({ className = "" }: { className?: string }) {
-  const feed = useHomeFeed();
+  const { items: feed, loading } = useHomeFeed();
+  if (loading && !feed.length) {
+    return (
+      <section className={className}>
+        <SectionHead />
+        <div className="mt-3 space-y-2.5">
+          <Skeleton className="h-48 w-full rounded-xl" />
+          <Skeleton className="h-12 w-full rounded-xl" />
+          <Skeleton className="h-12 w-3/4 rounded-xl" />
+        </div>
+      </section>
+    );
+  }
   if (!feed.length) return null;
   const [lead, ...rest] = feed;
   return (
@@ -272,7 +306,7 @@ export function ForYouFeature({ className = "" }: { className?: string }) {
  * Mobile scrolls horizontally with mixed widths; desktop locks into a bento.
  */
 export function ForYouBento({ className = "" }: { className?: string }) {
-  const feed = useHomeFeed();
+  const { items: feed } = useHomeFeed();
   const cards = feed.slice(0, 2);
   if (!cards.length) return null;
   return (

@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Lock } from "lucide-react";
 import { useEffect } from "react";
-import { setKycTier } from "@/lib/kyc-state";
+import { fetchKyc, tierNumber } from "@/lib/api";
+import { setBvnPendingReview, setKycTier } from "@/lib/kyc-state";
 import { AppShell } from "@/components/kipit/AppShell";
 import { TIERS } from "@/lib/kyc-data";
 
@@ -27,7 +28,10 @@ const tier1 = TIERS[0]!;
 
 function Tier1Verified() {
   useEffect(() => {
-    setKycTier(1);
+    setBvnPendingReview(false);
+    void fetchKyc()
+      .then((kyc) => setKycTier(Math.max(1, tierNumber(kyc.tier))))
+      .catch(() => setKycTier(1));
   }, []);
 
   return (

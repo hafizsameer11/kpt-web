@@ -5,7 +5,7 @@
  * Tier 1 — BVN verified: unlocks wallet funding, Call Account and fixed plans.
  * Tier 2 — NIN + selfie + address: unlocks withdrawals and payout accounts.
  *
- * Stored in localStorage so the demo journey survives reloads.
+ * Held in memory only (no localStorage) so XSS cannot persist a forged tier.
  */
 
 import { useEffect, useState } from "react";
@@ -19,18 +19,27 @@ const pendingListeners = new Set<(p: boolean) => void>();
 let current: KycTier | null = null;
 let bvnPending: boolean | null = null;
 
+function scrubLegacy() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(KEY);
+    window.localStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 function read(): KycTier {
   if (current !== null) return current;
-  if (typeof window === "undefined") return 0;
-  const raw = window.localStorage.getItem(KEY);
-  current = raw === "1" ? 1 : raw === "2" ? 2 : 0;
+  scrubLegacy();
+  current = 0;
   return current;
 }
 
 function readPending(): boolean {
   if (bvnPending !== null) return bvnPending;
-  if (typeof window === "undefined") return false;
-  bvnPending = window.localStorage.getItem(PENDING_KEY) === "1";
+  scrubLegacy();
+  bvnPending = false;
   return bvnPending;
 }
 
@@ -40,7 +49,7 @@ export function getKycTier(): KycTier {
 
 export function setKycTier(tier: KycTier) {
   current = tier;
-  if (typeof window !== "undefined") window.localStorage.setItem(KEY, String(tier));
+  scrubLegacy();
   if (tier >= 1) setBvnPendingReview(false);
   listeners.forEach((l) => l(tier));
 }
@@ -51,13 +60,11 @@ export function isBvnPendingReview() {
 
 export function setBvnPendingReview(pending: boolean) {
   bvnPending = pending;
-  if (typeof window !== "undefined") {
-    window.localStorage.setItem(PENDING_KEY, pending ? "1" : "0");
-  }
+  scrubLegacy();
   pendingListeners.forEach((l) => l(pending));
 }
 
-/** Reactive tier. Returns 0 during SSR/first paint, then hydrates from storage. */
+/** Reactive tier. Returns 0 during SSR/first paint, then hydrates from memory. */
 export function useKycTier(): KycTier {
   const [tier, setTier] = useState<KycTier>(0);
   useEffect(() => {

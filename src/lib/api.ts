@@ -1,16 +1,21 @@
 /**
- * Thin client for kipit-api. Keeps tokens in localStorage; UI components stay unchanged.
+ * Thin client for kipit-api.
+ * Web auth uses HttpOnly cookies + in-memory bearer bridge (not localStorage tokens).
  */
 
 const TOKEN_KEY = "kipit:accessToken";
 const REFRESH_KEY = "kipit:refreshToken";
 const USER_KEY = "kipit:user";
 const LOGGED_OUT_KEY = "kipit:explicit-logout";
+const CLIENT_HEADER = "X-Kipit-Client";
+const CSRF_HEADER = "X-CSRF-Token";
 
+/** Empty = same-origin /v1 (first-party cookies via nginx). Override with VITE_API_URL for local. */
 export const API_BASE =
-  (typeof import.meta !== "undefined" &&
-    (import.meta as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL) ||
-  "https://api.a-kipbackend.online";
+  typeof import.meta !== "undefined" &&
+  (import.meta as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL !== undefined
+    ? String((import.meta as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL ?? "")
+    : "";
 
 export type ApiUser = {
   id: string;
@@ -44,6 +49,11 @@ export class ApiError extends Error {
 const isBrowser = () => typeof window !== "undefined";
 const authListeners = new Set<() => void>();
 let refreshInFlight: Promise<boolean> | null = null;
+let memUser: ApiUser | null = null;
+let memCsrf: string | null = null;
+let memAccess: string | null = null;
+let memRefresh: string | null = null;
+let sessionLive = false;
 
 export function subscribeAuth(listener: () => void) {
   authListeners.add(listener);
@@ -56,37 +66,66 @@ function emitAuth() {
   authListeners.forEach((l) => l());
 }
 
-export function getAccessToken() {
+function readCsrfFromCookie(): string | null {
   if (!isBrowser()) return null;
-  return window.localStorage.getItem(TOKEN_KEY);
-}
-
-function getRefreshToken() {
-  if (!isBrowser()) return null;
-  return window.localStorage.getItem(REFRESH_KEY);
-}
-
-export function getStoredUser(): ApiUser | null {
-  if (!isBrowser()) return null;
+  if (memCsrf) return memCsrf;
+  const m = document.cookie.match(/(?:^|;\s*)kipit_csrf=([^;]+)/);
+  if (!m?.[1]) return null;
   try {
-    const raw = window.localStorage.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as ApiUser) : null;
+    memCsrf = decodeURIComponent(m[1]);
   } catch {
-    return null;
+    memCsrf = m[1];
+  }
+  return memCsrf;
+}
+
+function scrubSensitiveStorage() {
+  if (!isBrowser()) return;
+  for (const key of [
+    TOKEN_KEY,
+    REFRESH_KEY,
+    USER_KEY,
+    "kipit:wallet-balance",
+    "kipit:wallet-ledger",
+    "kipit.kyc.tier",
+    "kipit.kyc.bvnPending",
+  ]) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
   }
 }
 
+if (isBrowser()) scrubSensitiveStorage();
+
+export function getAccessToken() {
+  return memAccess;
+}
+
+function getRefreshToken() {
+  return memRefresh;
+}
+
+export function getStoredUser(): ApiUser | null {
+  return memUser;
+}
+
 export function setSession(input: {
-  accessToken: string;
-  refreshToken?: string;
+  accessToken?: string | null;
+  refreshToken?: string | null;
   user?: ApiUser;
+  csrfToken?: string | null;
 }) {
   if (!isBrowser()) return;
-  window.localStorage.setItem(TOKEN_KEY, input.accessToken);
-  if (input.refreshToken) window.localStorage.setItem(REFRESH_KEY, input.refreshToken);
-  if (input.user) window.localStorage.setItem(USER_KEY, JSON.stringify(input.user));
+  scrubSensitiveStorage();
+  if (input.csrfToken) memCsrf = input.csrfToken;
+  if (input.accessToken) memAccess = input.accessToken;
+  if (input.refreshToken) memRefresh = input.refreshToken;
+  if (input.user) memUser = { ...(memUser ?? input.user), ...input.user };
+  sessionLive = true;
   window.localStorage.removeItem(LOGGED_OUT_KEY);
-  // Auth-gate caches restoreSession — clear so the next navigation re-reads flags.
   void import("@/lib/auth-guard")
     .then((m) => m.resetSessionRestore())
     .catch(() => undefined);
@@ -94,15 +133,17 @@ export function setSession(input: {
 }
 
 export function clearSession() {
-  if (!isBrowser()) return;
-  window.localStorage.removeItem(TOKEN_KEY);
-  window.localStorage.removeItem(REFRESH_KEY);
-  window.localStorage.removeItem(USER_KEY);
+  memUser = null;
+  memCsrf = null;
+  memAccess = null;
+  memRefresh = null;
+  sessionLive = false;
+  if (isBrowser()) scrubSensitiveStorage();
   emitAuth();
 }
 
 export function isAuthenticated() {
-  return Boolean(getAccessToken() || getRefreshToken());
+  return sessionLive || Boolean(memAccess || memRefresh || memUser);
 }
 
 export function wasExplicitLogout() {
@@ -114,25 +155,37 @@ async function refreshAccessToken(): Promise<boolean> {
   if (!isBrowser()) return false;
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
-    const refreshToken = getRefreshToken();
-    if (!refreshToken) return false;
     try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        [CLIENT_HEADER]: "web",
+      };
+      const csrf = readCsrfFromCookie();
+      if (csrf) headers[CSRF_HEADER] = csrf;
+      const body = memRefresh ? { refreshToken: memRefresh } : {};
       const res = await fetch(`${API_BASE}/v1/auth/refresh`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken }),
+        credentials: "include",
+        headers,
+        body: JSON.stringify(body),
       });
       const json = (await res.json().catch(() => ({}))) as {
-        data?: { accessToken: string; refreshToken?: string; user?: ApiUser };
+        data?: {
+          accessToken?: string;
+          refreshToken?: string;
+          user?: ApiUser;
+          csrfToken?: string;
+        };
       };
-      if (!res.ok || !json.data?.accessToken) {
+      if (!res.ok) {
         clearSession();
         return false;
       }
       setSession({
-        accessToken: json.data.accessToken,
-        refreshToken: json.data.refreshToken,
-        user: json.data.user,
+        ...(json.data?.user ? { user: json.data.user } : {}),
+        ...(json.data?.csrfToken ? { csrfToken: json.data.csrfToken } : {}),
+        ...(json.data?.accessToken ? { accessToken: json.data.accessToken } : {}),
+        ...(json.data?.refreshToken ? { refreshToken: json.data.refreshToken } : {}),
       });
       return true;
     } catch {
@@ -146,17 +199,16 @@ async function refreshAccessToken(): Promise<boolean> {
 
 function rememberMeUser(user: ApiUser | undefined) {
   if (!user || !isBrowser()) return;
-  const token = getAccessToken();
-  if (!token) return;
-  setSession({ accessToken: token, user: { ...(getStoredUser() ?? user), ...user } });
+  setSession({ user: { ...(getStoredUser() ?? user), ...user } });
 }
 
-/** Cold-start restore: refresh if access expired. */
+/** Cold-start restore: cookie session + optional bearer bridge. */
 export async function restoreSession(): Promise<boolean> {
   if (!isBrowser() || wasExplicitLogout()) return false;
-  if (!getAccessToken() && !getRefreshToken()) return false;
+  if (sessionLive) return true;
   try {
-    const me = await api<{ user: ApiUser }>("/v1/auth/me");
+    const me = await api<{ user: ApiUser; csrfToken?: string }>("/v1/auth/me");
+    if (me?.csrfToken) memCsrf = me.csrfToken;
     rememberMeUser(me?.user);
     return true;
   } catch (err) {
@@ -167,7 +219,8 @@ export async function restoreSession(): Promise<boolean> {
         return false;
       }
       try {
-        const me = await api<{ user: ApiUser }>("/v1/auth/me");
+        const me = await api<{ user: ApiUser; csrfToken?: string }>("/v1/auth/me");
+        if (me?.csrfToken) memCsrf = me.csrfToken;
         rememberMeUser(me?.user);
         return true;
       } catch {
@@ -175,24 +228,56 @@ export async function restoreSession(): Promise<boolean> {
         return false;
       }
     }
-    return Boolean(getAccessToken() || getRefreshToken());
+    return sessionLive;
   }
 }
 
 export async function api<T>(
   path: string,
-  init: RequestInit & { auth?: boolean; _retried?: boolean } = {},
+  init: RequestInit & { auth?: boolean; _retried?: boolean; _csrfRetried?: boolean } = {},
 ): Promise<T> {
   const headers = new Headers(init.headers);
   if (!headers.has("Content-Type") && init.body) {
     headers.set("Content-Type", "application/json");
   }
+  headers.set(CLIENT_HEADER, "web");
   if (init.auth !== false) {
-    const token = getAccessToken();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const bearer = getAccessToken();
+    if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
+    const csrf = readCsrfFromCookie();
+    if (csrf) headers.set(CSRF_HEADER, csrf);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
+  if (
+    res.status === 403 &&
+    init.auth !== false &&
+    !init._csrfRetried
+  ) {
+    const probe = (await res.clone().json().catch(() => ({}))) as {
+      error?: { code?: string };
+    };
+    if (probe.error?.code === "CSRF_INVALID") {
+      try {
+        const csrfRes = await fetch(`${API_BASE}/v1/auth/csrf`, {
+          credentials: "include",
+          headers: { [CLIENT_HEADER]: "web" },
+        });
+        const csrfJson = (await csrfRes.json().catch(() => ({}))) as {
+          data?: { csrfToken?: string };
+        };
+        if (csrfJson.data?.csrfToken) memCsrf = csrfJson.data.csrfToken;
+      } catch {
+        /* ignore */
+      }
+      return api<T>(path, { ...init, _csrfRetried: true });
+    }
+  }
 
   if (res.status === 401 && init.auth !== false && !init._retried && path !== "/v1/auth/refresh") {
     const refreshed = await refreshAccessToken();
@@ -221,9 +306,10 @@ export async function api<T>(
 
 export async function loginWithPassword(email: string, password: string) {
   const data = await api<{
-    accessToken: string;
+    accessToken?: string;
     refreshToken?: string;
     user: ApiUser;
+    csrfToken?: string;
   }>("/v1/auth/login", {
     method: "POST",
     auth: false,
@@ -236,9 +322,10 @@ export async function loginWithPassword(email: string, password: string) {
 /** Sign in / register with a Google Identity Services ID token. */
 export async function loginWithGoogle(idToken: string) {
   const data = await api<{
-    accessToken: string;
+    accessToken?: string;
     refreshToken?: string;
     user: ApiUser;
+    csrfToken?: string;
   }>("/v1/auth/google", {
     method: "POST",
     auth: false,
@@ -254,13 +341,8 @@ export async function setAccountPassword(password: string, confirmPassword: stri
     method: "POST",
     body: JSON.stringify({ password, confirmPassword }),
   });
-  const token = getAccessToken();
-  const existing = getStoredUser();
-  if (token && data.user) {
-    setSession({
-      accessToken: token,
-      user: { ...(existing ?? data.user), ...data.user },
-    });
+  if (data.user) {
+    setSession({ user: { ...(getStoredUser() ?? data.user), ...data.user } });
   }
   return data;
 }
@@ -271,7 +353,7 @@ export async function fetchMe() {
 
 export async function logout() {
   try {
-    if (getAccessToken()) {
+    if (sessionLive || getAccessToken()) {
       await api<void>("/v1/auth/logout", { method: "POST" });
     }
   } catch {
@@ -350,22 +432,17 @@ export async function setTransactionPin(pin: string, confirmPin: string) {
     method: "POST",
     body: JSON.stringify({ pin, confirmPin }),
   });
-  const token = getAccessToken();
   const existing = getStoredUser();
-  if (token && data.user) {
+  if (data.user) {
     setSession({
-      accessToken: token,
       user: {
         ...(existing ?? data.user),
         ...data.user,
         hasPin: true,
       },
     });
-  } else if (token && existing) {
-    setSession({
-      accessToken: token,
-      user: { ...existing, hasPin: true },
-    });
+  } else if (existing) {
+    setSession({ user: { ...existing, hasPin: true } });
   }
   return data;
 }
@@ -1130,12 +1207,18 @@ export async function fetchStatementPdfBlob(input: {
     debit: string;
   }[];
 }): Promise<Blob> {
-  const headers = new Headers({ "Content-Type": "application/json" });
+  const headers = new Headers({
+    "Content-Type": "application/json",
+    [CLIENT_HEADER]: "web",
+  });
+  const csrf = readCsrfFromCookie();
+  if (csrf) headers.set(CSRF_HEADER, csrf);
   const token = getAccessToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
   let res = await fetch(`${API_BASE}/v1/settings/statements/pdf`, {
     method: "POST",
+    credentials: "include",
     headers,
     body: JSON.stringify(input),
   });
@@ -1143,11 +1226,17 @@ export async function fetchStatementPdfBlob(input: {
   if (res.status === 401) {
     const refreshed = await refreshAccessToken();
     if (refreshed) {
-      const retryHeaders = new Headers({ "Content-Type": "application/json" });
+      const retryHeaders = new Headers({
+        "Content-Type": "application/json",
+        [CLIENT_HEADER]: "web",
+      });
+      const nextCsrf = readCsrfFromCookie();
+      if (nextCsrf) retryHeaders.set(CSRF_HEADER, nextCsrf);
       const next = getAccessToken();
       if (next) retryHeaders.set("Authorization", `Bearer ${next}`);
       res = await fetch(`${API_BASE}/v1/settings/statements/pdf`, {
         method: "POST",
+        credentials: "include",
         headers: retryHeaders,
         body: JSON.stringify(input),
       });
