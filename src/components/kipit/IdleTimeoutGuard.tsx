@@ -10,6 +10,7 @@ import {
 export function IdleTimeoutGuard() {
   const [authed, setAuthed] = useState(() => isAuthenticated());
   const [warning, setWarning] = useState(false);
+  const [remainingMs, setRemainingMs] = useState(0);
 
   useEffect(() => subscribeAuth(() => setAuthed(isAuthenticated())), []);
 
@@ -24,18 +25,24 @@ export function IdleTimeoutGuard() {
   }, [authed]);
 
   useEffect(() => {
-    return subscribeIdleTimeout((s) => setWarning(s.warning));
+    return subscribeIdleTimeout((s) => {
+      setWarning(s.warning);
+      setRemainingMs(s.remainingMs);
+    });
   }, []);
 
   if (!warning || !authed) return null;
 
+  const seconds = Math.max(1, Math.ceil(remainingMs / 1000));
+
   return (
     <div
-      role="status"
-      className="fixed inset-x-0 top-0 z-[60] border-b border-gold/40 bg-brand-gradient px-4 py-2.5 text-center text-[12.5px] font-bold text-primary-foreground shadow-float"
+      role="alert"
+      aria-live="assertive"
+      className="fixed inset-x-0 top-0 z-[200] border-b border-amber-300/50 bg-[#001657] px-4 py-3 text-center text-[13px] font-bold text-white shadow-lg"
     >
-      You will be logged out in about a minute due to inactivity. Move your mouse or tap
-      anywhere to stay signed in.
+      You will be logged out in {seconds}s due to inactivity. Move your mouse or press a
+      key to stay signed in.
     </div>
   );
 }
